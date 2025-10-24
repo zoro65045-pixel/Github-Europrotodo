@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>EuroproTodolist - Daily To-Do Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  body { font-family:var(--main-font, Poppins),sans-serif; background:linear-gradient(135deg,#e8f0ff,#fdfdfd); margin:40px; transition:background 0.3s, color 0.3s;}
+  h1 { text-align:center;margin-bottom:30px; }
+  form,.filters,.export { display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:20px; }
+  input,select,textarea,button { padding:8px 10px;border-radius:6px;border:1px solid #ccc;font-size:14px; }
+  button { background:#007bff;color:#fff;border:none;cursor:pointer;transition:.2s; }
+  button:hover { background:#0056b3; transform:scale(1.03); }
+  table { width:100%;border-collapse:collapse;background:#fff;border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.1); }
+  th,td { padding:10px;border-bottom:1px solid #ddd;text-align:left; }
+  th { background:#007bff;color:white; }
+  tr:hover { background:#f4f8ff; }
+  .action-btn { margin:0 4px;padding:5px 8px;font-size:12px; }
+  .edit { background:#f7b731; }
+  .delete { background:#ff4757; }
+  .complete { background:#2ed573; }
+  .export { justify-content:flex-end; }
+  .darkmode { background: #1a2233; color: #e8f0ff; }
+  .darkmode th { background: #2c4063; color: #e8f0ff; }
+  .darkmode table { background: #222b3a; }
+  .darkmode tr:hover { background: #2c4063; }
+  .toggle-dark { position: fixed; top: 10px; right: 10px; background: #333; color: #fff; border-radius: 20px; font-size: 13px; padding: 7px 18px; z-index:1000; }
+  .progress-container { width:100%; max-width:500px; margin:0 auto 22px auto; }
+  .progress-bar { height:18px; background:#007bff; border-radius:9px; width:0%; transition:width 0.4s; }
+  .progress-label { text-align:right; font-size:13px; color:#333; margin-bottom:3px;}
+  /* --- Color coding by priority --- */
+  tr.priority-high   { border-left:6px solid #ff4757; background: #fff7f7;}
+  tr.priority-medium { border-left:6px solid #f7b731; background: #fffdf4;}
+  tr.priority-low    { border-left:6px solid #2ed573; background: #f6fff7;}
+  tr.status-completed{ opacity:0.6; text-decoration:line-through; }
+  tr.due-soon:not(.status-completed) { animation: dueSoonPulse 1s infinite alternate; }
+  @keyframes dueSoonPulse { 0%{background:#fffbe7;} 100%{background:#ffeebb;} }
+  /* --- Theme options --- */
+  .theme-green th { background:#16a085!important; }
+  .theme-green .progress-bar { background:#16a085; }
+  .theme-green .toggle-dark { background:#16a085; }
+  .theme-purple th { background:#6c5ce7!important; }
+  .theme-purple .progress-bar { background:#6c5ce7; }
+  .theme-purple .toggle-dark { background:#6c5ce7; }
+  .theme-orange th { background:#fd7e14!important; }
+  .theme-orange .progress-bar { background:#fd7e14; }
+  .theme-orange .toggle-dark { background:#fd7e14; }
+  /* --- Calendar view --- */
+  #calendarView { display:none; max-width:900px; margin:0 auto 22px auto; }
+  .calendar-table { width:100%; border-collapse:collapse; background:#fff; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.07); }
+  .calendar-table th, .calendar-table td { border:1px solid #ccc; min-width:100px; height:70px; vertical-align:top; font-size:13px; position:relative; }
+  .calendar-task { display:block; margin:2px 0; padding:4px 7px; border-radius:5px; background:#e8f0ff; color:#333; font-weight:500; cursor:pointer;}
+  .calendar-task.priority-high { background:#ffcccc; }
+  .calendar-task.priority-medium { background:#ffe9b3; }
+  .calendar-task.priority-low { background:#d9f6e5; }
+  .calendar-task.status-completed { text-decoration:line-through; opacity:0.6;}
+  .calendar-today { background:#b2e0fe!important; }
+  /* --- Animations --- */
+  .fade-in { animation: fadeIn 0.5s; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(-10px);} to{opacity:1;transform:translateY(0);} }
+  /* --- History modal --- */
+  #historyModal { display:none; position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(30,30,30,0.7); z-index:10000; justify-content:center; align-items:center; }
+  #historyContent { background:#fff; color:#333; border-radius:12px; padding:28px; max-width:700px; box-shadow:0 8px 64px rgba(0,0,0,0.22);}
+  #historyContent h2 { margin-top:0;}
+  .history-row { border-bottom:1px solid #eee; padding:4px 0;}
+  .history-restore { background:#2ed573; color:#fff; border:none; border-radius:5px; padding:2px 10px; margin-left:10px; font-size:12px; cursor:pointer;}
+  .history-close { position:absolute; top:8px; right:18px; font-size:22px; background:none; border:none; color:#333; cursor:pointer;}
+  /* --- Theme/font selectors --- */
+  .theme-controls { display:flex; gap:8px; justify-content:center; margin-bottom:16px;}
+  .theme-select,.font-select { padding:6px 12px; border-radius:5px; }
+  .font-poppins { --main-font: Poppins; }
+  .font-roboto { --main-font: Roboto; }
+  .font-mono { --main-font: 'Fira Mono', monospace; }
+  /* --- Accessibility focus --- */
+  button:focus, input:focus, select:focus, textarea:focus { outline:2px solid #3334dd; z-index:1; }
+  @media (max-width: 700px) {
+    body { margin: 10px; }
+    table, th, td { font-size:12px; }
+    form, .filters, .export, .theme-controls { flex-direction:column; gap:5px; align-items:stretch;}
+    .toggle-dark { top: 8px; right: 8px; padding: 5px 10px; }
+    #historyContent { padding:8px; }
+  }
+</style>
+</head>
+<body class="font-poppins" aria-label="To-do dashboard">
+
+<button class="toggle-dark" onclick="toggleDarkMode()" aria-label="Toggle dark mode">🌙 Dark Mode</button>
+<h1>EuroproTodolist - Daily To-Do Dashboard</h1>
+
+<!-- Theme/Font customization controls -->
+<div class="theme-controls" aria-label="Theme and font controls">
+  <label>
+    Theme: 
+    <select id="themeSelect" class="theme-select" aria-label="Choose color theme">
+      <option value="">Blue (Default)</option>
+      <option value="theme-green">Green</option>
+      <option value="theme-purple">Purple</option>
+      <option value="theme-orange">Orange</option>
+    </select>
+  </label>
+  <label>
+    Font: 
+    <select id="fontSelect" class="font-select" aria-label="Choose font">
+      <option value="font-poppins">Poppins</option>
+      <option value="font-roboto">Roboto</option>
+      <option value="font-mono">'Fira Mono'</option>
+    </select>
+  </label>
+</div>
+
+<div class="progress-container" aria-label="Task completion progress">
+  <div class="progress-label" id="progressLabel"></div>
+  <div style="background:#eee; border-radius:9px;">
+    <div id="progressBar" class="progress-bar"></div>
+  </div>
+</div>
+
+<!-- Calendar/Table toggle -->
+<div style="text-align:center; margin-bottom:10px;">
+  <button id="toggleCalendarBtn" onclick="toggleCalendar()" aria-label="Toggle calendar view">📅 Calendar View</button>
+  <button onclick="openHistory()" aria-label="Show deleted/completed tasks history">🕑 History</button>
+  <button onclick="undoLastDelete()" aria-label="Undo last delete">↩️ Undo</button>
+</div>
+
+<!-- Calendar View -->
+<div id="calendarView" aria-label="Calendar View"></div>
+
+<form id="taskForm" autocomplete="off" aria-label="Add or edit a task">
+  <input type="text" id="task" placeholder="Task" required aria-label="Task name"/>
+  <input type="date" id="dueDate" required aria-label="Due date"/>
+  <select id="priority" aria-label="Priority">
+    <option>High</option><option selected>Medium</option><option>Low</option>
+  </select>
+  <select id="status" aria-label="Status">
+    <option selected>Pending</option><option>In Progress</option><option>Completed</option>
+  </select>
+  <input type="time" id="reminderTime" required aria-label="Reminder time"/>
+  <textarea id="remarks" placeholder="Remarks" aria-label="Remarks"></textarea>
+  <button type="submit" aria-label="Add or update task">Add Task</button>
+</form>
+
+<div class="filters" aria-label="Task filters">
+  <select id="filterPriority" aria-label="Filter by priority">
+    <option value="">Filter by Priority</option><option>High</option><option>Medium</option><option>Low</option>
+  </select>
+  <select id="filterStatus" aria-label="Filter by status">
+    <option value="">Filter by Status</option><option>Pending</option><option>In Progress</option><option>Completed</option>
+  </select>
+  <input type="date" id="filterDueDate" placeholder="Due Date" aria-label="Filter by due date"/>
+  <button onclick="clearFilters()" type="button" aria-label="Clear filters">Clear Filters</button>
+  <button onclick="clearAllTasks()" style="background:#ff4757;" type="button" aria-label="Clear all tasks">Clear All</button>
+</div>
+
+<table id="taskTable" aria-label="Task table">
+  <thead>
+    <tr>
+      <th>Date</th><th>Time</th><th>Task</th><th>Due Date</th><th>Priority</th><th>Status</th><th>Reminder</th><th>Remarks</th><th>Actions</th>
+    </tr>
+  </thead>
+  <tbody></tbody>
+</table>
+
+<div class="export" aria-label="Export/Backup controls">
+  <button onclick="exportCSV()" aria-label="Export as CSV">Export CSV</button>
+  <button onclick="exportPDF()" aria-label="Export as PDF">Export PDF</button>
+  <button onclick="exportBackup()" aria-label="Export backup JSON">Export Backup</button>
+  <label style="margin-left:6px;">
+    <input type="file" id="importBackupInput" accept=".json" style="display:none;" onchange="importBackupFile(event)">
+    <button onclick="document.getElementById('importBackupInput').click()" type="button" aria-label="Import backup">Import Backup</button>
+  </label>
+</div>
+
+<!-- History Modal -->
+<div id="historyModal" aria-modal="true" role="dialog" tabindex="-1">
+  <div id="historyContent" style="position:relative;">
+    <button class="history-close" onclick="closeHistory()" aria-label="Close history modal">&times;</button>
+    <h2>Task History</h2>
+    <div id="historyList"></div>
+  </div>
+</div>
+
+<script>
+// --- Data and State ---
+const form = document.getElementById('taskForm');
+const tableBody = document.querySelector('#taskTable tbody');
+let todoList = JSON.parse(localStorage.getItem('todoList_v2')) || [];
+let historyList = JSON.parse(localStorage.getItem('todoList_history')) || [];
+let editIndex = null;
+let lastDeleted = null;
+let calendarVisible = false;
+
+// --- Theme & Font ---
+function applyThemeFont() {
+  // Remove all theme/font classes
+  document.body.classList.remove("theme-green","theme-purple","theme-orange","font-poppins","font-roboto","font-mono");
+  // Add selected
+  const theme = localStorage.getItem('theme') || "";
+  const font = localStorage.getItem('font') || "font-poppins";
+  if (theme) document.body.classList.add(theme);
+  document.body.classList.add(font);
+  document.getElementById('themeSelect').value = theme;
+  document.getElementById('fontSelect').value = font;
+}
+document.getElementById('themeSelect').onchange = e => {
+  localStorage.setItem('theme', e.target.value);
+  applyThemeFont();
+};
+document.getElementById('fontSelect').onchange = e => {
+  localStorage.setItem('font', e.target.value);
+  applyThemeFont();
+};
+applyThemeFont();
+
+// --- Dark Mode ---
+if(localStorage.getItem('darkmode')==='1') document.body.classList.add('darkmode');
+function toggleDarkMode(){
+  document.body.classList.toggle('darkmode');
+  localStorage.setItem('darkmode',document.body.classList.contains('darkmode')?'1':'0');
+}
+
+// --- Notification Permission ---
+if ("Notification" in window && Notification.permission!=="granted") {
+  Notification.requestPermission();
+}
+
+// --- Priority/Status Color Mapping ---
+const priorityWeight = {High:1, Medium:2, Low:3};
+const priorityClass = {High:'priority-high', Medium:'priority-medium', Low:'priority-low'};
+const statusClass = {Completed:'status-completed', 'In Progress':'status-inprogress', Pending:'status-pending'};
+
+// --- Form Submit (Add/Edit) ---
+form.addEventListener('submit', e=>{
+  e.preventDefault();
+  const taskData={
+    date:new Date().toLocaleDateString(),
+    time:new Date().toLocaleTimeString(),
+    task:document.getElementById('task').value.trim(),
+    dueDate:document.getElementById('dueDate').value,
+    priority:document.getElementById('priority').value,
+    status:document.getElementById('status').value,
+    reminderTime:document.getElementById('reminderTime').value,
+    remarks:document.getElementById('remarks').value.trim()
+  };
+  if(editIndex!==null){
+    todoList[editIndex]=taskData;
+    editIndex=null;
+    form.querySelector('button').textContent="Add Task";
+  } else {
+    todoList.push(taskData);
+    // Animation
+    setTimeout(()=>tableBody.querySelector('tr:first-child')?.classList.add('fade-in'),50);
+  }
+  localStorage.setItem('todoList_v2',JSON.stringify(todoList));
+  form.reset();
+  renderTable();
+  if(calendarVisible) renderCalendar();
+  document.getElementById('task').focus();
+});
+
+// --- Table Rendering with Color Coding, Inline Editing, Animations ---
+function renderTable(){
+  const pF=document.getElementById('filterPriority').value;
+  const sF=document.getElementById('filterStatus').value;
+  const dF=document.getElementById('filterDueDate').value;
+  // Sort by priority, then due date
+  todoList.sort((a,b)=>{
+    let cmp = priorityWeight[a.priority]-priorityWeight[b.priority];
+    if(cmp!==0) return cmp;
+    return (a.dueDate||'9999-99-99').localeCompare(b.dueDate||'9999-99-99');
+  });
+  tableBody.innerHTML='';
+  let filtered=todoList.filter(t=>
+    (!pF||t.priority===pF)
+    &&(!sF||t.status===sF)
+    &&(!dF||t.dueDate===dF)
+  );
+  // Accessibility: set aria-rowcount
+  tableBody.setAttribute('aria-rowcount', filtered.length);
+  filtered.forEach((t,i)=>{
+    const row=document.createElement('tr');
+    // Color by priority/status
+    row.className = `${priorityClass[t.priority]} ${t.status==='Completed'?'status-completed':''}`;
+    // Due soon highlight (within 24hrs, not completed)
+    const due = new Date(t.dueDate+"T"+(t.reminderTime||"23:59"));
+    if(t.dueDate && t.status!=="Completed" && (due-new Date()<1000*60*60*24) && (due-new Date())>0) row.classList.add('due-soon');
+    // Inline edit: double-click task cell
+    row.innerHTML=`
+      <td>${t.date}</td>
+      <td>${t.time}</td>
+      <td tabindex="0" role="button" aria-label="Edit task: ${t.task}" ondblclick="inlineEditTask(${i},this)">${t.task}</td>
+      <td>${t.dueDate||''}</td>
+      <td>${t.priority}</td>
+      <td>${t.status}</td>
+      <td>${t.reminderTime}</td>
+      <td>${t.remarks}</td>
+      <td>
+        <button class="action-btn complete" onclick="quickComplete(${i})" title="Mark as Completed" aria-label="Mark as completed">✓</button>
+        <button class="action-btn edit" onclick="editTask(${i})" aria-label="Edit">Edit</button>
+        <button class="action-btn delete" onclick="deleteTask(${i})" aria-label="Delete">Delete</button>
+      </td>`;
+    row.setAttribute('tabindex','0');
+    row.setAttribute('role','row');
+    row.classList.add('fade-in');
+    tableBody.appendChild(row);
+  });
+  updateProgress(filtered.length ? filtered : todoList);
+}
+
+// --- Inline Editing (Task Name) ---
+window.inlineEditTask = function(i, cell){
+  const orig = cell.textContent;
+  cell.innerHTML = `<input type="text" value="${orig}" style="width:90%;" onkeydown="if(event.key==='Enter'){finishInlineEdit(${i},this)}" onblur="finishInlineEdit(${i},this)">`;
+  const input = cell.querySelector('input');
+  input.focus();
+  input.select();
+};
+window.finishInlineEdit = function(i, input){
+  todoList[i].task = input.value.trim();
+  localStorage.setItem('todoList_v2',JSON.stringify(todoList));
+  renderTable();
+  if(calendarVisible) renderCalendar();
+};
+
+// --- Delete/Undo/History ---
+function deleteTask(i){
+  if(confirm('Delete this task?')){
+    lastDeleted = {item:todoList[i], idx:i};
+    historyList.unshift({...todoList[i], deletedAt:new Date().toLocaleString(), action:"Deleted"});
+    if(historyList.length>50) historyList.length=50;
+    todoList.splice(i,1);
+    localStorage.setItem('todoList_v2',JSON.stringify(todoList));
+    localStorage.setItem('todoList_history',JSON.stringify(historyList));
+    renderTable();
+    if(calendarVisible) renderCalendar();
+  }
+}
+function undoLastDelete(){
+  if(lastDeleted && lastDeleted.item){
+    todoList.splice(lastDeleted.idx,0,lastDeleted.item);
+    historyList.unshift({...lastDeleted.item, restoredAt:new Date().toLocaleString(), action:"Restored"});
+    localStorage.setItem('todoList_v2',JSON.stringify(todoList));
+    localStorage.setItem('todoList_history',JSON.stringify(historyList));
+    lastDeleted = null;
+    renderTable();
+    if(calendarVisible) renderCalendar();
+    alert('Last deleted task restored!');
+  } else {
+    alert('Nothing to undo.');
+  }
+}
+function openHistory(){
+  document.getElementById('historyModal').style.display='flex';
+  renderHistory();
+}
+function closeHistory(){
+  document.getElementById('historyModal').style.display='none';
+}
+function renderHistory(){
+  const list = document.getElementById('historyList');
+  list.innerHTML = '';
+  if(!historyList.length){
+    list.innerHTML = '<em>No deleted/completed tasks.</em>';
+    return;
+  }
+  historyList.forEach((t,idx)=>{
+    const row = document.createElement('div');
+    row.className = 'history-row';
+    row.innerHTML = `<b>${t.task}</b> [${t.priority}] - ${t.status} <br/>
+      <small>${t.action||""} ${t.deletedAt||t.completedAt||""} ${t.restoredAt?(" (Restored "+t.restoredAt+")"):""}</small>
+      <button class="history-restore" onclick="restoreHistoryTask(${idx})">Restore</button>`;
+    list.appendChild(row);
+  });
+}
+window.restoreHistoryTask = function(idx){
+  const t = historyList[idx];
+  todoList.push(t);
+  localStorage.setItem('todoList_v2',JSON.stringify(todoList));
+  alert('Task restored to active list.');
+  renderTable();
+  if(calendarVisible) renderCalendar();
+}
+
+// --- Edit/Complete ---
+function editTask(i){
+  const t=todoList[i];
+  document.getElementById('task').value=t.task;
+  document.getElementById('dueDate').value=t.dueDate;
+  document.getElementById('priority').value=t.priority;
+  document.getElementById('status').value=t.status;
+  document.getElementById('reminderTime').value=t.reminderTime;
+  document.getElementById('remarks').value=t.remarks;
+  editIndex=i;
+  form.querySelector('button').textContent="Update Task";
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function quickComplete(i){
+  todoList[i].status="Completed";
+  localStorage.setItem('todoList_v2',JSON.stringify(todoList));
+  // Add to history
+  historyList.unshift({...todoList[i], completedAt:new Date().toLocaleString(), action:"Completed"});
+  if(historyList.length>50) historyList.length=50;
+  localStorage.setItem('todoList_history',JSON.stringify(historyList));
+  renderTable();
+  if(calendarVisible) renderCalendar();
+}
+
+// --- Filters/Clearing ---
+function clearFilters(){
+  document.getElementById('filterPriority').value='';
+  document.getElementById('filterStatus').value='';
+  document.getElementById('filterDueDate').value='';
+  renderTable();
+}
+function clearAllTasks(){
+  if(confirm('Delete ALL tasks?')){
+    todoList.forEach(t=>{
+      historyList.unshift({...t, deletedAt:new Date().toLocaleString(), action:'Deleted'});
+    });
+    todoList=[];
+    localStorage.setItem('todoList_v2',JSON.stringify(todoList));
+    localStorage.setItem('todoList_history',JSON.stringify(historyList));
+    renderTable();
+    if(calendarVisible) renderCalendar();
+  }
+}
+
+// --- Progress Bar ---
+function updateProgress(list){
+  let total=list.length?list.length:todoList.length;
+  let completed=(list||todoList).filter(t=>t.status==="Completed").length;
+  let percent=total?Math.round(100*completed/total):0;
+  document.getElementById('progressBar').style.width=percent+"%";
+  document.getElementById('progressLabel').textContent=
+    `Progress: ${completed}/${total} tasks completed`;
+}
+
+// --- Task Reminder ---
+setInterval(()=>{
+  const now=new Date();
+  const hh=String(now.getHours()).padStart(2,'0');
+  const mm=String(now.getMinutes()).padStart(2,'0');
+  todoList.forEach(t=>{
+    if(t.reminderTime===`${hh}:${mm}` && t.status!=="Completed"){
+      if(Notification.permission==="granted"){
+        new Notification(`Reminder: ${t.task} [${t.priority}]`);
+      }
+    }
+  });
+},60000);
+
+// --- Export/Import/Backup ---
+function exportCSV(){
+  const headers=["Date","Time","Task","Due Date","Priority","Status","Reminder","Remarks"];
+  const rows=todoList.map(t=>[t.date,t.time,t.task,t.dueDate,t.priority,t.status,t.reminderTime,t.remarks]);
+  const csv=headers.join(",")+"\n"+rows.map(r=>r.map(cell=>`"${String(cell).replace(/"/g,'""')}"`).join(",")).join("\n");
+  const blob=new Blob([csv],{type:'text/csv'});
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(blob);
+  link.download=`TodoList_${new Date().toLocaleDateString()}.csv`;
+  link.click();
+}
+async function exportPDF(){
+  const { jsPDF } = window.jspdf;
+  const doc=new jsPDF({orientation:'landscape'});
+  doc.setFontSize(14); doc.text("EuroproTodolist - Daily To-Do List",14,15);
+  const headers=["Date","Time","Task","Due Date","Priority","Status","Reminder","Remarks"];
+  let y=25; doc.setFontSize(10);
+  headers.forEach((h,i)=>doc.text(h,14+i*38,y));
+  y+=7;
+  todoList.forEach(t=>{
+    const row=[t.date,t.time,t.task,t.dueDate,t.priority,t.status,t.reminderTime,t.remarks];
+    row.forEach((cell,i)=>doc.text(String(cell),14+i*38,y));
+    y+=7; if(y>190){doc.addPage();y=20;}
+  });
+  doc.save(`EuroproTodolist_${new Date().toLocaleDateString()}.pdf`);
+}
+// Backup/Restore as JSON
+function exportBackup(){
+  const data = {
+    todoList,
+    historyList,
+    settings: {
+      darkmode: localStorage.getItem('darkmode'),
+      theme: localStorage.getItem('theme'),
+      font: localStorage.getItem('font')
+    }
+  };
+  const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(blob);
+  link.download=`EuroproTodolist_backup_${new Date().toISOString().slice(0,10)}.json`;
+  link.click();
+}
+function importBackupFile(e){
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev){
+    try{
+      const data = JSON.parse(ev.target.result);
+      if(data.todoList && Array.isArray(data.todoList)){
+        todoList = data.todoList;
+        localStorage.setItem('todoList_v2',JSON.stringify(todoList));
+      }
+      if(data.historyList && Array.isArray(data.historyList)){
+        historyList = data.historyList;
+        localStorage.setItem('todoList_history',JSON.stringify(historyList));
+      }
+      if(data.settings){
+        if(data.settings.darkmode) localStorage.setItem('darkmode',data.settings.darkmode);
+        if(data.settings.theme) localStorage.setItem('theme',data.settings.theme);
+        if(data.settings.font) localStorage.setItem('font',data.settings.font);
+        applyThemeFont();
+        if(data.settings.darkmode==='1') document.body.classList.add('darkmode');
+        else document.body.classList.remove('darkmode');
+      }
+      renderTable();
+      if(calendarVisible) renderCalendar();
+      alert("Backup imported successfully!");
+    }catch(err){
+      alert("Failed to import: "+err);
+    }
+  };
+  reader.readAsText(file);
+}
+
+// --- Filters ---
+document.getElementById('filterPriority').addEventListener('change',()=>{ renderTable(); if(calendarVisible) renderCalendar(); });
+document.getElementById('filterStatus').addEventListener('change',()=>{ renderTable(); if(calendarVisible) renderCalendar(); });
+document.getElementById('filterDueDate').addEventListener('change',()=>{ renderTable(); if(calendarVisible) renderCalendar(); });
+
+// --- Calendar View ---
+function toggleCalendar(){
+  calendarVisible = !calendarVisible;
+  document.getElementById('calendarView').style.display = calendarVisible ? 'block' : 'none';
+  document.getElementById('taskTable').style.display = calendarVisible ? 'none' : 'table';
+  document.getElementById('toggleCalendarBtn').textContent = calendarVisible ? '📋 Table View' : '📅 Calendar View';
+  if(calendarVisible) renderCalendar();
+}
+function renderCalendar(){
+  const el = document.getElementById('calendarView');
+  el.innerHTML = '';
+  // Show current month
+  const now = new Date();
+  const year = now.getFullYear(), month = now.getMonth();
+  const firstDay = new Date(year,month,1).getDay(); // 0-Sun
+  const daysInMonth = new Date(year,month+1,0).getDate();
+  // Filtered tasks for calendar
+  const pF=document.getElementById('filterPriority').value;
+  const sF=document.getElementById('filterStatus').value;
+  const dF=document.getElementById('filterDueDate').value;
+  let filtered=todoList.filter(t=>
+    (!pF||t.priority===pF)
+    &&(!sF||t.status===sF)
+    &&(!dF||t.dueDate===dF)
+  );
+  // Tasks by date
+  const tasksByDate = {};
+  filtered.forEach(t=>{
+    if(!t.dueDate) return;
+    (tasksByDate[t.dueDate]=tasksByDate[t.dueDate]||[]).push(t);
+  });
+  // Table
+  let html = `<table class="calendar-table"><thead><tr>`;
+  "Sun,Mon,Tue,Wed,Thu,Fri,Sat".split(',').forEach(d=>html+=`<th>${d}</th>`);
+  html += `</tr></thead><tbody><tr>`;
+  let day=1, started=false;
+  for(let w=0;w<6;w++){
+    for(let d=0;d<7;d++){
+      if(!started && d===firstDay){started=true;}
+      if(!started || day>daysInMonth){
+        html+='<td></td>';
+      }else{
+        const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+        const today = (new Date().toISOString().slice(0,10)===dateStr);
+        html+=`<td class="${today?'calendar-today':''}"><b>${day}</b><br>`;
+        (tasksByDate[dateStr]||[]).forEach((t,i)=>{
+          html+=`<span class="calendar-task ${priorityClass[t.priority]} ${t.status==='Completed'?'status-completed':''}" title="${t.task}">${t.task}</span>`;
+        });
+        html+='</td>';
+        day++;
+      }
+    }
+    html+='</tr>';
+    if(day>daysInMonth) break;
+    else if(w<5) html+='<tr>';
+  }
+  html+='</tbody></table>';
+  el.innerHTML=html;
+}
+
+// --- Accessibility: Keyboard navigation for table (arrow keys) ---
+tableBody.addEventListener('keydown',function(e){
+  const rows = Array.from(tableBody.children);
+  const idx = rows.indexOf(document.activeElement);
+  if(e.key==='ArrowDown' && idx<rows.length-1){ rows[idx+1].focus(); }
+  if(e.key==='ArrowUp' && idx>0){ rows[idx-1].focus(); }
+});
+
+// --- Startup ---
+renderTable();
+if(calendarVisible) renderCalendar();
+
+// --- Modal accessibility ---
+document.getElementById('historyModal').addEventListener('keydown',function(e){
+  if(e.key==='Escape') closeHistory();
+});
+</script>
+<!-- Google Fonts for demo: -->
+<link href="https://fonts.googleapis.com/css?family=Poppins:400,500|Roboto:400,500|Fira+Mono:400,500&display=swap" rel="stylesheet">
+</body>
+</html>
